@@ -6,111 +6,97 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>ショットクロックタイマー</title>
 <style>
-  * {
-    box-sizing: border-box;
-  }
+* { box-sizing: border-box; }
 
-  body {
-    margin: 0;
-    min-height: 100vh;
-    background: #15191f;
-    color: #ffffff;
-    font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue",
-                 "Yu Gothic", sans-serif;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    padding: 20px;
-  }
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: #15191f;
+  color: white;
+  font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 20px;
+}
 
-  .container {
-    width: 100%;
-    max-width: 420px;
-    text-align: center;
-  }
+.container {
+  width: 100%;
+  max-width: 420px;
+  text-align: center;
+}
 
-  h1 {
-    font-size: 25px;
-    letter-spacing: 2px;
-    margin: 0 0 35px;
-  }
+h1 {
+  font-size: 25px;
+  letter-spacing: 2px;
+  margin-bottom: 35px;
+}
 
-  .timer {
-    font-size: clamp(100px, 28vw, 150px);
-    font-weight: 700;
-    line-height: 1;
-    font-variant-numeric: tabular-nums;
-    margin: 25px 0 35px;
-  }
+.timer {
+  font-size: clamp(100px, 28vw, 150px);
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  margin: 25px 0 35px;
+}
 
-  .setting {
-    margin-bottom: 28px;
-  }
+.setting { margin-bottom: 28px; }
 
-  .setting label {
-    display: block;
-    font-size: 15px;
-    color: #b8c0cc;
-    margin-bottom: 12px;
-  }
+.setting label {
+  display: block;
+  font-size: 15px;
+  color: #b8c0cc;
+  margin-bottom: 12px;
+}
 
-  .setting input {
-    width: 130px;
-    height: 52px;
-    border: 1px solid #515b69;
-    border-radius: 10px;
-    background: #252c35;
-    color: #ffffff;
-    font-size: 25px;
-    text-align: center;
-    outline: none;
-  }
+.setting input {
+  width: 130px;
+  height: 52px;
+  border: 1px solid #515b69;
+  border-radius: 10px;
+  background: #252c35;
+  color: white;
+  font-size: 25px;
+  text-align: center;
+  outline: none;
+}
 
-  .setting input:focus {
-    border-color: #4da3ff;
-  }
+.buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
 
-  .buttons {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 12px;
-  }
+button {
+  border: none;
+  border-radius: 12px;
+  height: 62px;
+  font-size: 20px;
+  font-weight: 700;
+  cursor: pointer;
+  color: white;
+  -webkit-tap-highlight-color: transparent;
+}
 
-  button {
-    border: none;
-    border-radius: 12px;
-    height: 62px;
-    font-size: 20px;
-    font-weight: 700;
-    cursor: pointer;
-    color: #ffffff;
-    -webkit-tap-highlight-color: transparent;
-  }
+button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
 
-  button:disabled {
-    opacity: 0.35;
-    cursor: default;
-  }
+#startBtn { background: #16864a; }
+#pauseBtn { background: #d28b19; }
 
-  #startBtn {
-    background: #16864a;
-  }
+#resetBtn {
+  grid-column: 1 / 3;
+  background: #46515f;
+}
 
-  #pauseBtn {
-    background: #d28b19;
-  }
-
-  #resetBtn {
-    grid-column: 1 / 3;
-    background: #46515f;
-  }
-
-  .status {
-    margin-top: 25px;
-    color: #aab4c1;
-    font-size: 14px;
-    min-height: 22px;
-  }
+.status {
+  margin-top: 25px;
+  color: #aab4c1;
+  font-size: 14px;
+  min-height: 22px;
+}
 </style>
 </head>
 
@@ -120,14 +106,8 @@
 
   <div class="setting">
     <label for="secondsInput">タイマー設定（11〜59秒）</label>
-    <input
-      type="number"
-      id="secondsInput"
-      min="11"
-      max="59"
-      step="1"
-      value="30"
-    >
+    <input type="number" id="secondsInput"
+      min="11" max="59" step="1" value="30">
   </div>
 
   <div class="timer" id="timerDisplay">30</div>
@@ -159,15 +139,15 @@ let resetTimeout = null;
 let isRunning = false;
 let isPaused = false;
 let lastSpokenNumber = null;
+let midpointPlayed = false;
 
+// 音声読み上げ
 function getJapaneseVoice() {
   const voices = synth.getVoices();
 
-  return voices.find(voice =>
-    voice.lang === "ja-JP"
-  ) || voices.find(voice =>
-    voice.lang.startsWith("ja")
-  ) || null;
+  return voices.find(voice => voice.lang === "ja-JP")
+    || voices.find(voice => voice.lang.startsWith("ja"))
+    || null;
 }
 
 function speak(text) {
@@ -179,30 +159,82 @@ function speak(text) {
   utterance.pitch = 1.2;
   utterance.volume = 1.0;
 
-  const japaneseVoice = getJapaneseVoice();
-
-  if (japaneseVoice) {
-    utterance.voice = japaneseVoice;
-  }
+  const voice = getJapaneseVoice();
+  if (voice) utterance.voice = voice;
 
   synth.speak(utterance);
 }
 
 function stopSpeech() {
   if (!synth) return;
-
   synth.cancel();
   synth.resume();
+}
+
+// 電子音
+let audioContext = null;
+
+function prepareAudio() {
+  const AudioContextClass =
+    window.AudioContext || window.webkitAudioContext;
+
+  if (!AudioContextClass) return;
+
+  if (!audioContext) {
+    audioContext = new AudioContextClass();
+  }
+
+  if (audioContext.state === "suspended") {
+    audioContext.resume();
+  }
+}
+
+function playTone(frequency, startTime, durationSeconds = 0.13) {
+  if (!audioContext) return;
+
+  const oscillator = audioContext.createOscillator();
+  const gain = audioContext.createGain();
+
+  oscillator.type = "sine";
+  oscillator.frequency.value = frequency;
+
+  gain.gain.setValueAtTime(0.0001, startTime);
+  gain.gain.exponentialRampToValueAtTime(0.22, startTime + 0.015);
+  gain.gain.setValueAtTime(0.22, startTime + durationSeconds - 0.025);
+  gain.gain.exponentialRampToValueAtTime(
+    0.0001,
+    startTime + durationSeconds
+  );
+
+  oscillator.connect(gain);
+  gain.connect(audioContext.destination);
+
+  oscillator.start(startTime);
+  oscillator.stop(startTime + durationSeconds);
+}
+
+// 開始音：2音
+function playStartSound() {
+  if (!audioContext) return;
+
+  const now = audioContext.currentTime;
+  playTone(880, now);
+  playTone(1175, now + 0.17);
+}
+
+// 中間音：2音
+function playMidpointSound() {
+  if (!audioContext) return;
+
+  const now = audioContext.currentTime;
+  playTone(1100, now);
+  playTone(1450, now + 0.17);
 }
 
 function getDuration() {
   const value = Number(secondsInput.value);
 
-  if (
-    !Number.isInteger(value) ||
-    value < 11 ||
-    value > 59
-  ) {
+  if (!Number.isInteger(value) || value < 11 || value > 59) {
     statusDisplay.textContent = "11〜59の整数を入力してください";
     return null;
   }
@@ -217,7 +249,7 @@ function updateDisplay(value) {
 function updateButtons() {
   startBtn.disabled = isRunning;
   pauseBtn.disabled = !isRunning;
-  secondsInput.disabled = isRunning;
+  secondsInput.disabled = isRunning || isPaused;
 }
 
 function startTimer() {
@@ -234,8 +266,13 @@ function startTimer() {
   duration = setting;
   remaining = duration;
   lastSpokenNumber = null;
+  midpointPlayed = false;
 
   stopSpeech();
+
+  // ユーザー操作中に音声出力を準備
+  prepareAudio();
+  playStartSound();
 
   isRunning = true;
   isPaused = false;
@@ -263,6 +300,15 @@ function runTimer() {
     updateDisplay(remaining);
   }
 
+  // 設定時間の半分で中間音
+  const elapsed = duration - Math.max(0, (endTime - now) / 1000);
+
+  if (!midpointPlayed && elapsed >= duration / 2) {
+    midpointPlayed = true;
+    playMidpointSound();
+  }
+
+  // 残り10秒から読み上げ
   if (
     remaining <= 10 &&
     remaining >= 1 &&
@@ -302,6 +348,7 @@ function pauseTimer() {
 function resumeTimer() {
   if (!isPaused) return;
 
+  prepareAudio();
   stopSpeech();
 
   isRunning = true;
@@ -339,6 +386,7 @@ function finishTimer() {
     updateDisplay(duration);
     statusDisplay.textContent = "スタートを押してください";
     lastSpokenNumber = null;
+    midpointPlayed = false;
     updateButtons();
   }, 2500);
 }
@@ -362,6 +410,7 @@ function resetTimer() {
   isRunning = false;
   isPaused = false;
   lastSpokenNumber = null;
+  midpointPlayed = false;
 
   updateDisplay(duration);
   statusDisplay.textContent = "スタートを押してください";
@@ -385,6 +434,7 @@ secondsInput.addEventListener("change", () => {
   }
 });
 
+// 日本語音声の読み込み
 if (synth) {
   synth.getVoices();
 
