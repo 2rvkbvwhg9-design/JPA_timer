@@ -5,6 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>ショットクロックタイマー</title>
+
 <style>
 * { box-sizing: border-box; }
 
@@ -102,6 +103,7 @@ button:disabled {
 
 <body>
 <div class="container">
+
   <h1>SHOT CLOCK TIMER</h1>
 
   <div class="setting">
@@ -118,7 +120,10 @@ button:disabled {
     <button id="resetBtn">リセット</button>
   </div>
 
-  <div class="status" id="status">スタートを押してください</div>
+  <div class="status" id="status">
+    スタートを押してください
+  </div>
+
 </div>
 
 <script>
@@ -134,45 +139,124 @@ const synth = window.speechSynthesis;
 let duration = 30;
 let remaining = 30;
 let endTime = 0;
+
 let timerInterval = null;
 let resetTimeout = null;
+
 let isRunning = false;
 let isPaused = false;
+let isFinished = false;
+
 let lastSpokenNumber = null;
 let midpointPlayed = false;
 
-// 音声読み上げ
+let audioContext = null;
+let speechQueue = [];
+let isSpeaking = false;
+let speechSession = 0;
+
+
+// ==================================
+// 音声機能の準備
+// ==================================
+
+function unlockSpeech() {
+  if (!synth) return;
+
+  synth.cancel();
+
+  const unlock = new SpeechSynthesisUtterance(" ");
+  unlock.lang = "ja-JP";
+  unlock.volume = 0;
+
+  synth.speak(unlock);
+  synth.resume();
+}
+
+
+// ==================================
+// 日本語音声の取得
+// ==================================
+
 function getJapaneseVoice() {
   const voices = synth.getVoices();
 
-  return voices.find(voice => voice.lang === "ja-JP")
-    || voices.find(voice => voice.lang.startsWith("ja"))
+  return voices.find(v => v.lang === "ja-JP")
+    || voices.find(v => v.lang.startsWith("ja"))
     || null;
 }
+
+
+// ==================================
+// 読み上げキュー
+// ==================================
 
 function speak(text) {
   if (!synth) return;
 
-  const utterance = new SpeechSynthesisUtterance(text);
+  speechQueue.push({
+    text: text,
+    session: speechSession
+  });
+
+  processSpeechQueue();
+}
+
+function processSpeechQueue() {
+  if (!synth || isSpeaking) return;
+  if (speechQueue.length === 0) return;
+
+  const item = speechQueue.shift();
+
+  if (item.session !== speechSession) {
+    processSpeechQueue();
+    return;
+  }
+
+  const utterance = new SpeechSynthesisUtterance(item.text);
+
   utterance.lang = "ja-JP";
   utterance.rate = 1.1;
   utterance.pitch = 1.2;
   utterance.volume = 1.0;
 
   const voice = getJapaneseVoice();
-  if (voice) utterance.voice = voice;
 
+  if (voice) {
+    utterance.voice = voice;
+  }
+
+  isSpeaking = true;
+
+  utterance.onend = () => {
+    isSpeaking = false;
+    processSpeechQueue();
+  };
+
+  utterance.onerror = () => {
+    isSpeaking = false;
+    processSpeechQueue();
+  };
+
+  synth.resume();
   synth.speak(utterance);
 }
 
-function stopSpeech() {
-  if (!synth) return;
-  synth.cancel();
-  synth.resume();
+function clearSpeechQueue() {
+  speechSession++;
+  speechQueue = [];
+  isSpeaking = false;
+
+  if (synth) {
+    synth.cancel();
+    synth.resume();
+  }
 }
 
+
+// ==================================
 // 電子音
-let audioContext = null;
+// ==================================
 
 function prepareAudio() {
   const AudioContextClass =
@@ -199,11 +283,16 @@ function playTone(frequency, startTime, durationSeconds = 0.13) {
   oscillator.frequency.value = frequency;
 
   gain.gain.setValueAtTime(0.0001, startTime);
-  gain.gain.exponentialRampToValueAtTime(0.22, startTime + 0.015);
-  gain.gain.setValueAtTime(0.22, startTime + durationSeconds - 0.025);
   gain.gain.exponentialRampToValueAtTime(
-    0.0001,
-    startTime + durationSeconds
+    0.22, startTime + 0.015
+  );
+
+  gain.gain.setValueAtTime(
+    0.22, startTime + durationSeconds - 0.025
+  );
+
+  gain.gain.exponentialRampToValueAtTime(
+    0.0001, startTime + durationSeconds
   );
 
   oscillator.connect(gain);
@@ -213,29 +302,35 @@ function playTone(frequency, startTime, durationSeconds = 0.13) {
   oscillator.stop(startTime + durationSeconds);
 }
 
-// 開始音：2音
 function playStartSound() {
   if (!audioContext) return;
 
   const now = audioContext.currentTime;
+
   playTone(880, now);
   playTone(1175, now + 0.17);
 }
 
-// 中間音：2音
 function playMidpointSound() {
   if (!audioContext) return;
 
   const now = audioContext.currentTime;
+
   playTone(1100, now);
   playTone(1450, now + 0.17);
 }
+
+
+// ==================================
+// タイマー基本処理
+// ==================================
 
 function getDuration() {
   const value = Number(secondsInput.value);
 
   if (!Number.isInteger(value) || value < 11 || value > 59) {
-    statusDisplay.textContent = "11〜59の整数を入力してください";
+    statusDisplay.textContent =
+      "11〜59の整数を入力してください";
     return null;
   }
 
@@ -247,13 +342,18 @@ function updateDisplay(value) {
 }
 
 function updateButtons() {
-  startBtn.disabled = isRunning;
+  startBtn.disabled = isRunning || isFinished;
   pauseBtn.disabled = !isRunning;
   secondsInput.disabled = isRunning || isPaused;
 }
 
+
+// ==================================
+// スタート
+// ==================================
+
 function startTimer() {
-  if (isRunning) return;
+  if (isRunning || isFinished) return;
 
   if (isPaused) {
     resumeTimer();
@@ -265,31 +365,42 @@ function startTimer() {
 
   duration = setting;
   remaining = duration;
+
   lastSpokenNumber = null;
   midpointPlayed = false;
 
-  stopSpeech();
+  clearSpeechQueue();
 
-  // ユーザー操作中に音声出力を準備
+  // iPhoneの音声機能をユーザー操作内で準備
+  unlockSpeech();
+
+  // 電子音の準備と再生
   prepareAudio();
   playStartSound();
 
   isRunning = true;
   isPaused = false;
 
-  endTime = performance.now() + remaining * 1000;
+  endTime = performance.now() + duration * 1000;
 
   statusDisplay.textContent = "カウントダウン中";
+
   updateButtons();
 
   runTimer();
   timerInterval = setInterval(runTimer, 50);
 }
 
+
+// ==================================
+// カウントダウン
+// ==================================
+
 function runTimer() {
   if (!isRunning) return;
 
   const now = performance.now();
+
   const newRemaining = Math.max(
     0,
     Math.ceil((endTime - now) / 1000)
@@ -300,15 +411,15 @@ function runTimer() {
     updateDisplay(remaining);
   }
 
-  // 設定時間の半分で中間音
-  const elapsed = duration - Math.max(0, (endTime - now) / 1000);
+  // 中間音
+  const elapsed = duration - (endTime - now) / 1000;
 
   if (!midpointPlayed && elapsed >= duration / 2) {
     midpointPlayed = true;
     playMidpointSound();
   }
 
-  // 残り10秒から読み上げ
+  // 残り10秒から1秒まで読み上げ
   if (
     remaining <= 10 &&
     remaining >= 1 &&
@@ -322,6 +433,11 @@ function runTimer() {
     finishTimer();
   }
 }
+
+
+// ==================================
+// 一時停止
+// ==================================
 
 function pauseTimer() {
   if (!isRunning) return;
@@ -339,17 +455,23 @@ function pauseTimer() {
   isRunning = false;
   isPaused = true;
 
-  stopSpeech();
+  clearSpeechQueue();
 
   statusDisplay.textContent = "一時停止中";
+
   updateButtons();
 }
+
+
+// ==================================
+// 再開
+// ==================================
 
 function resumeTimer() {
   if (!isPaused) return;
 
+  unlockSpeech();
   prepareAudio();
-  stopSpeech();
 
   isRunning = true;
   isPaused = false;
@@ -357,8 +479,10 @@ function resumeTimer() {
   endTime = performance.now() + remaining * 1000;
 
   statusDisplay.textContent = "カウントダウン中";
+
   updateButtons();
 
+  // 再開時に残り10秒以内なら現在の秒数から読み上げ
   if (remaining <= 10 && remaining >= 1) {
     lastSpokenNumber = remaining;
     speak(String(remaining));
@@ -368,28 +492,47 @@ function resumeTimer() {
   timerInterval = setInterval(runTimer, 50);
 }
 
+
+// ==================================
+// 終了
+// ==================================
+
 function finishTimer() {
   clearInterval(timerInterval);
   timerInterval = null;
 
   isRunning = false;
   isPaused = false;
+  isFinished = true;
 
-  stopSpeech();
+  // 既存の読み上げを残さず終了コールを再生
+  clearSpeechQueue();
   speak("時間です");
 
   statusDisplay.textContent = "時間です！";
+
   updateButtons();
 
   resetTimeout = setTimeout(() => {
     remaining = duration;
+
     updateDisplay(duration);
-    statusDisplay.textContent = "スタートを押してください";
+
+    isFinished = false;
     lastSpokenNumber = null;
     midpointPlayed = false;
+
+    statusDisplay.textContent =
+      "スタートを押してください";
+
     updateButtons();
   }, 2500);
 }
+
+
+// ==================================
+// リセット
+// ==================================
 
 function resetTimer() {
   clearInterval(timerInterval);
@@ -398,7 +541,7 @@ function resetTimer() {
   clearTimeout(resetTimeout);
   resetTimeout = null;
 
-  stopSpeech();
+  clearSpeechQueue();
 
   const setting = getDuration();
 
@@ -407,34 +550,47 @@ function resetTimer() {
   }
 
   remaining = duration;
+
   isRunning = false;
   isPaused = false;
+  isFinished = false;
+
   lastSpokenNumber = null;
   midpointPlayed = false;
 
   updateDisplay(duration);
-  statusDisplay.textContent = "スタートを押してください";
+
+  statusDisplay.textContent =
+    "スタートを押してください";
+
   updateButtons();
 }
+
+
+// ==================================
+// イベント
+// ==================================
 
 startBtn.addEventListener("click", startTimer);
 pauseBtn.addEventListener("click", pauseTimer);
 resetBtn.addEventListener("click", resetTimer);
 
 secondsInput.addEventListener("change", () => {
-  if (isRunning || isPaused) return;
+  if (isRunning || isPaused || isFinished) return;
 
   const setting = getDuration();
 
   if (setting !== null) {
     duration = setting;
     remaining = setting;
+
     updateDisplay(setting);
-    statusDisplay.textContent = "スタートを押してください";
+
+    statusDisplay.textContent =
+      "スタートを押してください";
   }
 });
 
-// 日本語音声の読み込み
 if (synth) {
   synth.getVoices();
 
@@ -445,6 +601,7 @@ if (synth) {
 
 updateDisplay(duration);
 updateButtons();
+
 </script>
 </body>
 </html>
