@@ -92,18 +92,18 @@
 
     .buttons {
       display: flex;
-      gap: 12px;
+      gap: 9px;
       justify-content: center;
     }
 
     button {
       flex: 1;
-      max-width: 180px;
-      padding: 16px 10px;
+      min-width: 0;
+      padding: 16px 5px;
       border: none;
       border-radius: 12px;
       color: #ffffff;
-      font-size: 18px;
+      font-size: 16px;
       font-weight: 700;
       cursor: pointer;
       -webkit-tap-highlight-color: transparent;
@@ -120,6 +120,10 @@
 
     #pauseButton {
       background: #4b5563;
+    }
+
+    #resetButton {
+      background: #b45309;
     }
 
     .note {
@@ -170,6 +174,7 @@
     <div class="buttons">
       <button id="startButton">スタート</button>
       <button id="pauseButton" disabled>一時停止</button>
+      <button id="resetButton">リセット</button>
     </div>
 
     <div class="note">
@@ -189,6 +194,7 @@
     const durationInput = document.getElementById("durationInput");
     const startButton = document.getElementById("startButton");
     const pauseButton = document.getElementById("pauseButton");
+    const resetButton = document.getElementById("resetButton");
     const errorDisplay = document.getElementById("error");
 
     let duration = 30;
@@ -202,38 +208,61 @@
     let rafId = null;
     let resetTimeout = null;
 
-    // 最後に読み上げた秒数
     let lastSpokenSecond = null;
 
+    const synth = window.speechSynthesis;
+
     // --------------------------------
-    // 日本語音声の設定
+    // 音声の準備
     // --------------------------------
 
-    const synth = window.speechSynthesis;
+    function prepareSpeech() {
+      if (!synth) {
+        statusDisplay.textContent =
+          "このブラウザでは音声読み上げを利用できません";
+        return false;
+      }
+
+      synth.cancel();
+      synth.resume();
+
+      return true;
+    }
+
+    // --------------------------------
+    // 日本語音声の読み上げ
+    // --------------------------------
 
     function speak(text) {
       if (!synth) {
         return;
       }
 
+      // Safariの音声停止状態を解除
+      synth.resume();
+
       const utterance = new SpeechSynthesisUtterance(text);
 
       utterance.lang = "ja-JP";
-      utterance.rate = 1.05;
+      utterance.rate = 1.0;
       utterance.pitch = 1.0;
       utterance.volume = 1.0;
 
       const voices = synth.getVoices();
 
       const japaneseVoice = voices.find(voice =>
-        voice.lang === "ja-JP"
+        voice.lang.toLowerCase() === "ja-jp"
       ) || voices.find(voice =>
-        voice.lang.startsWith("ja")
+        voice.lang.toLowerCase().startsWith("ja")
       );
 
       if (japaneseVoice) {
         utterance.voice = japaneseVoice;
       }
+
+      utterance.onerror = function(event) {
+        console.log("音声読み上げエラー:", event.error);
+      };
 
       synth.speak(utterance);
     }
@@ -321,8 +350,9 @@
         resetTimeout = null;
       }
 
-      if (synth) {
-        synth.cancel();
+      // ユーザーのスタート操作で音声機能を準備
+      if (!prepareSpeech()) {
+        return;
       }
 
       remaining = duration;
@@ -417,10 +447,14 @@
         paused = false;
         running = true;
 
-        // 停止時の残り時間から再開
         endTime = performance.now() + remaining * 1000;
 
-        // 残り10秒以内なら再開時点の秒数を読み上げる
+        if (synth) {
+          synth.cancel();
+          synth.resume();
+        }
+
+        // 残り10秒以内なら再開時点の秒数を読み上げ
         if (remaining <= 10 && remaining >= 1) {
           lastSpokenSecond = remaining;
           announceCountdown(remaining);
@@ -452,14 +486,14 @@
 
       updateButtons();
 
-      // カウントダウン音声を終了してから終了コール
       if (synth) {
         synth.cancel();
       }
 
+      // 終了コール
       setTimeout(() => {
         speak("時間です");
-      }, 100);
+      }, 200);
 
       // 終了後、設定時間に戻す
       resetTimeout = setTimeout(() => {
@@ -475,7 +509,50 @@
 
         updateButtons();
 
-      }, 1800);
+      }, 2000);
+    }
+
+    // --------------------------------
+    // リセット
+    // --------------------------------
+
+    function resetTimer() {
+
+      // タイマーを停止
+      running = false;
+      paused = false;
+      finished = false;
+
+      cancelAnimationFrame(rafId);
+
+      // 終了後の自動リセット予約も解除
+      if (resetTimeout) {
+        clearTimeout(resetTimeout);
+        resetTimeout = null;
+      }
+
+      // 読み上げを停止
+      if (synth) {
+        synth.cancel();
+      }
+
+      // 入力値が正しい場合は、その秒数に戻す
+      if (validateDuration()) {
+        remaining = duration;
+      } else {
+        durationInput.value = duration;
+        errorDisplay.textContent = "";
+        remaining = duration;
+      }
+
+      lastSpokenSecond = null;
+
+      updateDisplay();
+
+      statusDisplay.textContent = "リセットしました";
+      statusDisplay.classList.remove("finished");
+
+      updateButtons();
     }
 
     // --------------------------------
@@ -486,11 +563,15 @@
 
     pauseButton.addEventListener("click", togglePause);
 
+    resetButton.addEventListener("click", resetTimer);
+
+    // --------------------------------
     // 初期表示
+    // --------------------------------
+
     updateDisplay();
     updateButtons();
 
-    // 音声一覧の読み込み
     if (synth) {
       synth.getVoices();
 
